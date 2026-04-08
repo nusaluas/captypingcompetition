@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CAP Link Pro - Speed Typing Monitor (Enterprise)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.2/peerjs.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
+    
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&family=Space+Grotesk:wght@500;700&family=JetBrains+Mono:wght@500&display=swap');
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background: radial-gradient(circle at top left, #020617, #0f172a, #1e1b4b);
+            color: #f8fafc;
+            height: 100vh;
+            overflow: hidden;
+            margin: 0;
+        }
+
+        .font-heading { font-family: 'Space Grotesk', sans-serif; }
+        .font-mono { font-family: 'JetBrains Mono', monospace; }
+
+        .glass-morphism {
+            background: rgba(255, 255, 255, 0.02);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.5);
+        }
+
+        .neon-border-cyan {
+            border: 1px solid rgba(34, 211, 238, 0.4);
+            box-shadow: 0 0 20px rgba(34, 211, 238, 0.15);
+        }
+
+        /* Typing Engine */
+        .typing-area {
+            font-size: 1.5rem;
+            line-height: 1.6;
+            letter-spacing: 0.02em;
+            color: #475569;
+            position: relative;
+            text-align: left;
+            transition: all 0.3s ease;
+        }
+        .char-correct { color: #22d3ee; text-shadow: 0 0 8px rgba(34, 211, 238, 0.5); }
+        .char-wrong { color: #f43f5e; background: rgba(244, 63, 94, 0.2); border-radius: 2px; }
+        .char-current { border-bottom: 3px solid #22d3ee; animation: blink 0.8s infinite; }
+        @keyframes blink { 50% { border-color: transparent; } }
+
+        .monitor-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+            gap: 0.75rem;
+            width: 100%;
+            height: 100%;
+            padding: 1rem;
+            overflow-y: auto;
+            align-content: start;
+        }
+
+        .user-card {
+            background: rgba(0,0,0,0.4);
+            border-radius: 1rem;
+            padding: 0.75rem;
+            border: 1px solid rgba(255,255,255,0.05);
+            transition: all 0.2s ease;
+        }
+        .user-card.finished { border-color: #10b981; background: rgba(16, 185, 129, 0.05); }
+
+        .score-pill {
+            background: linear-gradient(90deg, #06b6d4, #8b5cf6);
+            padding: 1px 8px;
+            border-radius: 999px;
+            font-size: 9px;
+            font-weight: 800;
+            color: white;
+        }
+
+        .progress-bar {
+            height: 4px;
+            background: rgba(255,255,255,0.05);
+            border-radius: 10px;
+            overflow: hidden;
+        }
+
+        .animate-pop {
+            animation: pop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        @keyframes pop {
+            from { opacity: 0; transform: scale(0.95); }
+            to { opacity: 1; transform: scale(1); }
+        }
+
+        ::-webkit-scrollbar { width: 5px; }
+        ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 10px; }
+    </style>
+</head>
+<body>
+
+    <div class="flex h-screen max-w-[1920px] mx-auto w-full p-2 md:p-4 overflow-hidden">
+        <!-- Main Column -->
+        <div class="flex-1 flex flex-col min-w-0">
+            <!-- Header -->
+            <header class="flex-shrink-0 flex items-center justify-between mb-4 px-2">
+                <div class="flex items-center space-x-3">
+                    <div class="p-1.5 glass-morphism rounded-xl neon-border-cyan">
+                        <img src="https://smartcap.or.id/assets/logo.png" alt="CAP" class="h-6 w-auto filter brightness-0 invert" onerror="this.style.display='none'">
+                    </div>
+                    <div class="flex flex-col">
+                        <h1 class="text-xl font-black font-heading bg-clip-text text-transparent bg-gradient-to-r from-cyan-400 to-indigo-400 leading-tight">
+                            CAP SPEED TYPING
+                        </h1>
+                        <span class="text-[8px] uppercase tracking-[0.3em] text-slate-500 font-bold">Competitive Real-Time Monitor</span>
+                    </div>
+                </div>
+                <div id="connection-status" class="hidden glass-morphism px-4 py-2 rounded-xl border border-emerald-500/20 flex items-center space-x-3">
+                    <div class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse shadow-[0_0_10px_#10b981]"></div>
+                    <span id="status-text" class="text-[9px] font-black text-emerald-400 uppercase tracking-widest">Live (<span id="global-count">0</span> Peserta)</span>
+                </div>
+            </header>
+
+            <div class="flex-1 flex flex-col lg:flex-row gap-4 min-h-0">
+                <!-- Left Sidebar -->
+                <div class="lg:w-64 flex flex-col space-y-4 flex-shrink-0">
+                    <div class="glass-morphism p-5 rounded-[2rem] border-t border-white/5 flex flex-col overflow-hidden">
+                        <h2 class="text-[9px] font-black text-cyan-400 uppercase tracking-[0.4em] mb-4">Akses Sesi</h2>
+                        
+                        <div id="init-form" class="space-y-4">
+                            <div class="flex p-1 bg-black/40 rounded-xl mb-2">
+                                <button id="btn-tab-user" onclick="setMode('user')" class="flex-1 text-cyan-400 bg-white/5 rounded-lg py-2 text-[9px] font-bold uppercase tracking-widest transition-all">Player</button>
+                                <button id="btn-tab-admin" onclick="promptAdmin()" class="flex-1 text-slate-500 py-2 text-[9px] font-bold uppercase tracking-widest transition-all">Admin</button>
+                            </div>
+
+                            <div id="user-form" class="space-y-3">
+                                <input type="text" id="user-name" maxlength="15" placeholder="NAMA PESERTA" class="w-full bg-black/40 text-white text-xs p-3 rounded-xl border border-white/5 focus:outline-none focus:border-cyan-500/50 uppercase">
+                                <input type="text" id="room-id" placeholder="ID RUANG ADMIN" class="w-full bg-black/40 text-white text-xs p-3 rounded-xl border border-white/5 focus:outline-none focus:border-cyan-500/50 uppercase">
+                                <button onclick="joinRoom()" class="w-full bg-gradient-to-r from-cyan-600 to-indigo-600 hover:opacity-90 text-white py-3 rounded-xl font-bold text-[10px] uppercase tracking-[0.2em] transition-all">GABUNG</button>
+                            </div>
+
+                            <div id="admin-form" class="space-y-3 hidden">
+                                <input type="text" id="admin-name" placeholder="NAMA ADMIN" class="w-full bg-indigo-900/10 text-white text-xs p-3 rounded-xl border border-indigo-500/20 focus:outline-none uppercase">
+                                <input type="text" id="admin-room-id" placeholder="KODE RUANG" class="w-full bg-indigo-900/10 text-white text-xs p-3 rounded-xl border border-indigo-500/20 focus:outline-none uppercase">
+                                <button onclick="createRoom()" class="w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:opacity-90 text-white py-3 rounded-xl font-bold text-[10px] uppercase tracking-[0.2em] transition-all">BUAT RUANG</button>
+                            </div>
+                        </div>
+
+                        <!-- Admin Controls (Scrollable) -->
+                        <div id="active-controls" class="hidden flex-1 flex flex-col space-y-4 overflow-y-auto pr-1">
+                            <div id="admin-tools" class="hidden space-y-4">
+                                <div class="bg-indigo-500/5 p-4 rounded-2xl border border-indigo-500/10 space-y-3">
+                                    <h3 class="text-[9px] font-black text-indigo-400 uppercase tracking-widest">Dashboard Admin</h3>
+                                    
+                                    <div>
+                                        <label class="text-[7px] text-slate-500 uppercase block mb-1">Teks Ujian (Copy-Paste)</label>
+                                        <textarea id="manual-text-input" class="w-full bg-black/60 text-white text-[10px] p-3 rounded-xl border border-white/10 focus:border-indigo-500 outline-none h-32 resize-none font-mono leading-relaxed" placeholder="PASTE TEKS DI SINI..."></textarea>
+                                    </div>
+
+                                    <div class="relative group">
+                                        <input type="file" id="csv-upload" accept=".csv, .txt" onchange="handleCsvUpload(event)" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
+                                        <div class="bg-black/40 border border-dashed border-white/10 rounded-xl p-2 text-center">
+                                            <span id="csv-status" class="text-[7px] text-slate-500 font-bold uppercase italic">Unggah File (TXT/CSV)</span>
+                                        </div>
+                                    </div>
+
+                                    <div>
+                                        <label class="text-[7px] text-slate-500 uppercase block mb-1">Durasi (Detik)</label>
+                                        <input type="number" id="quiz-duration" value="60" min="10" class="w-full bg-black/40 text-white text-xs p-2 rounded-lg border border-white/10 outline-none">
+                                    </div>
+                                    <button id="btn-start-competition" onclick="startCompetition()" class="w-full bg-emerald-600 py-3 rounded-xl hover:bg-emerald-500 text-[9px] font-bold uppercase tracking-widest flex items-center justify-center gap-2 transition-all">
+                                        <i data-lucide="play" class="w-3 h-3 text-white"></i> MULAI SEKARANG
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="bg-black/40 p-4 rounded-xl border border-white/5">
+                                <label class="text-[7px] text-slate-500 uppercase block mb-1">ID RUANG ANDA</label>
+                                <div class="flex items-center justify-between">
+                                    <span id="my-peer-id" class="font-mono text-[10px] font-bold text-cyan-400 tracking-wider">...</span>
+                                    <button onclick="copyId()" class="text-slate-500 hover:text-white"><i data-lucide="copy" class="w-3 h-3"></i></button>
+                                </div>
+                            </div>
+                            <button onclick="location.reload()" class="w-full border border-red-500/30 text-red-400 py-2 rounded-xl text-[8px] font-bold uppercase tracking-widest">KELUAR</button>
+                        </div>
+                    </div>
+
+                    <!-- Player Stats Card -->
+                    <div id="local-stats" class="hidden glass-morphism p-5 rounded-[2rem] space-y-4 border-t border-white/5">
+                        <div class="grid grid-cols-2 gap-2">
+                            <div class="bg-black/30 p-2 rounded-xl text-center">
+                                <div class="text-[7px] text-slate-500 uppercase font-bold">WPM</div>
+                                <div id="live-wpm" class="text-lg font-black text-cyan-400">0</div>
+                            </div>
+                            <div class="bg-black/30 p-2 rounded-xl text-center">
+                                <div class="text-[7px] text-slate-500 uppercase font-bold">ACC</div>
+                                <div id="live-acc" class="text-lg font-black text-indigo-400">0%</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Main Display -->
+                <div class="flex-1 flex flex-col md:flex-row gap-4 min-h-0">
+                    <div class="flex-1 glass-morphism rounded-[2.5rem] border border-white/5 flex flex-col overflow-hidden relative">
+                        
+                        <!-- LOBBY -->
+                        <div id="lobby-state" class="absolute inset-0 flex flex-col items-center justify-center text-center p-8 z-10">
+                            <div class="w-16 h-16 rounded-2xl bg-white/5 flex items-center justify-center mb-6 border border-white/10 animate-pulse">
+                                <i data-lucide="keyboard" class="w-8 h-8 text-slate-400"></i>
+                            </div>
+                            <h3 id="status-display-text" class="text-lg font-black text-slate-300 font-heading uppercase tracking-widest mb-2">Sesi Belum Dimulai</h3>
+                            <p class="text-[10px] text-slate-500 uppercase tracking-tight">Menunggu instruksi admin...</p>
+                        </div>
+
+                        <!-- TYPING ENGINE -->
+                        <div id="typing-engine" class="hidden h-full flex flex-col p-6 md:p-10">
+                            <div class="flex items-center justify-between mb-8">
+                                <div class="flex items-center gap-8">
+                                    <div>
+                                        <p class="text-[8px] font-black text-slate-500 uppercase tracking-widest mb-1">Time Left</p>
+                                        <p id="timer-display" class="text-3xl font-black font-heading text-white">00:00</p>
+                                    </div>
+                                    <div class="h-10 w-[1px] bg-white/10"></div>
+                                    <div>
+                                        <p class="text-[8px] font-black text-slate-500 uppercase tracking-widest mb-1">Accuracy</p>
+                                        <p id="acc-display" class="text-3xl font-black font-heading text-indigo-400">100%</p>
+                                    </div>
+                                </div>
+                                <div class="text-right">
+                                    <p class="text-[8px] font-black text-slate-500 uppercase tracking-widest mb-1">Total Score</p>
+                                    <p id="score-display" class="text-4xl font-black font-heading text-cyan-400">0</p>
+                                </div>
+                            </div>
+
+                            <div class="flex-1 relative overflow-y-auto pr-4">
+                                <div id="text-display" class="typing-area font-mono text-justify select-none pointer-events-none text-xl md:text-2xl">
+                                    <!-- Dynamic text content -->
+                                </div>
+                                <textarea id="typing-input" class="absolute inset-0 opacity-0 cursor-default" spellcheck="false" autofocus></textarea>
+                            </div>
+                            
+                            <div id="finish-badge" class="hidden mt-4 p-3 bg-emerald-500/20 border border-emerald-500/30 rounded-xl text-center">
+                                <span class="text-xs font-black text-emerald-400 uppercase tracking-widest">TES SELESAI - MENUNGGU HASIL AKHIR</span>
+                            </div>
+                        </div>
+
+                        <!-- MONITOR GRID (ADMIN) -->
+                        <div id="admin-monitor" class="hidden h-full flex flex-col">
+                            <div class="p-5 border-b border-white/5 flex items-center justify-between bg-black/20">
+                                <h3 class="text-[10px] font-black text-white uppercase tracking-widest">Statistik Peserta Real-Time</h3>
+                                <button onclick="exportCSV()" class="px-4 py-2 bg-emerald-600/20 text-emerald-400 text-[8px] font-bold uppercase rounded-lg border border-emerald-500/20 hover:bg-emerald-600/30 transition-all">Download CSV</button>
+                            </div>
+                            <div id="monitor-grid" class="monitor-grid">
+                                <!-- Cards -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Rankings Sidebar -->
+                    <div id="leaderboard-panel" class="hidden w-full md:w-64 glass-morphism rounded-[2.5rem] border border-white/5 flex flex-col p-6">
+                        <h2 class="text-[9px] font-black text-yellow-500 uppercase tracking-[0.4em] mb-6 flex items-center gap-2">
+                            <i data-lucide="trophy" class="w-4 h-4 text-yellow-500"></i> Papan Skor
+                        </h2>
+                        <div id="global-rank-list" class="flex-1 overflow-y-auto space-y-2 pr-1">
+                            <!-- Items -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Notification -->
+        <div id="toast" class="fixed bottom-8 left-1/2 -translate-x-1/2 glass-morphism px-6 py-3 rounded-2xl text-[9px] font-black tracking-widest text-white opacity-0 transition-all pointer-events-none z-[200] border-cyan-500/30 uppercase"></div>
+    </div>
+
+    <!-- Password Modal -->
+    <div id="password-modal" class="fixed inset-0 z-[100] hidden items-center justify-center bg-black/90 backdrop-blur-md">
+        <div class="glass-morphism p-8 rounded-3xl w-72 border border-white/10 animate-pop">
+            <h3 class="text-xs font-black text-white text-center uppercase tracking-widest mb-4">Otorisasi Admin</h3>
+            <input type="password" id="admin-pw" class="w-full bg-black/40 text-white text-center text-sm p-3 rounded-xl border border-white/10 focus:border-indigo-500 mb-4 outline-none" placeholder="MASUKKAN KODE">
+            <div class="flex gap-2">
+                <button onclick="closePasswordModal()" class="flex-1 py-2 text-[9px] font-bold text-slate-400">BATAL</button>
+                <button onclick="verifyAdmin()" class="flex-1 bg-indigo-600 text-white py-2 text-[9px] font-bold rounded-xl">KONFIRMASI</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Core State
+        let peer = null;
+        let myId = null;
+        let myAlias = "";
+        let connections = {};
+        let isAdmin = false;
+        let participantsData = {};
+
+        // Engine State
+        let targetText = "Tekan tombol Mulai di panel admin untuk memulai ujian.";
+        let currentInput = "";
+        let startTime = null;
+        let timerInterval = null;
+        let duration = 60;
+        let isActive = false;
+        let hasFinished = false;
+        let finalStats = { wpm: 0, acc: 0, score: 0, progress: 0, isFinished: false };
+        
+        let lastUpdate = 0;
+        const BROADCAST_THROTTLE = 500; // Update stats every 500ms
+
+        function notify(text) {
+            const t = document.getElementById('toast');
+            t.innerText = text;
+            t.style.opacity = "1";
+            t.style.transform = "translate(-50%, -10px)";
+            setTimeout(() => { t.style.opacity = "0"; t.style.transform = "translate(-50%, 0)"; }, 2500);
+        }
+
+        function setMode(mode) {
+            const userTab = document.getElementById('btn-tab-user');
+            const adminTab = document.getElementById('btn-tab-admin');
+            const userForm = document.getElementById('user-form');
+            const adminForm = document.getElementById('admin-form');
+
+            if (mode === 'admin') {
+                userTab.className = "flex-1 text-slate-500 py-2 text-[9px] font-bold uppercase tracking-widest transition-all";
+                adminTab.className = "flex-1 text-indigo-400 bg-white/5 rounded-lg py-2 text-[9px] font-bold uppercase tracking-widest transition-all";
+                userForm.classList.add('hidden');
+                adminForm.classList.remove('hidden');
+            } else {
+                adminTab.className = "flex-1 text-slate-500 py-2 text-[9px] font-bold uppercase tracking-widest transition-all";
+                userTab.className = "flex-1 text-cyan-400 bg-white/5 rounded-lg py-2 text-[9px] font-bold uppercase tracking-widest transition-all";
+                adminForm.classList.add('hidden');
+                userForm.classList.remove('hidden');
+            }
+        }
+
+        function promptAdmin() {
+            document.getElementById('password-modal').classList.remove('hidden');
+            document.getElementById('password-modal').classList.add('flex');
+            document.getElementById('admin-pw').focus();
+        }
+
+        function closePasswordModal() {
+            document.getElementById('password-modal').classList.add('hidden');
+            document.getElementById('password-modal').classList.remove('flex');
+            document.getElementById('admin-pw').value = '';
+        }
+
+        function verifyAdmin() {
+            if (document.getElementById('admin-pw').value === 'mataharisaja') {
+                isAdmin = true;
+                setMode('admin');
+                closePasswordModal();
+                notify("AKSES ADMIN DITERIMA");
+            } else {
+                notify("KODE AKSES SALAH");
+            }
+        }
+
+        // Connectivity
+        function initPeer(id, asAdmin, targetRoom = null) {
+            peer = new Peer(id, {
+                debug: 1,
+                config: {'iceServers': [{ url: 'stun:stun.l.google.com:19302' }]}
+            });
+
+            peer.on('open', (pid) => {
+                myId = pid;
+                document.getElementById('my-peer-id').innerText = pid;
+                document.getElementById('init-form').classList.add('hidden');
+                document.getElementById('active-controls').classList.remove('hidden');
+                document.getElementById('connection-status').classList.remove('hidden');
+                document.getElementById('leaderboard-panel').classList.remove('hidden');
+
+                if (asAdmin) {
+                    document.getElementById('admin-monitor').classList.remove('hidden');
+                    document.getElementById('admin-tools').classList.remove('hidden');
+                    document.getElementById('lobby-state').classList.add('hidden');
+                } else {
+                    document.getElementById('local-stats').classList.remove('hidden');
+                    if (targetRoom) connectToAdmin(targetRoom);
+                }
+            });
+
+            peer.on('connection', setupConn);
+        }
+
+        function createRoom() {
+            const n = document.getElementById('admin-name').value.trim();
+            const r = document.getElementById('admin-room-id').value.trim();
+            if (!n || !r) return notify("LENGKAPI DATA");
+            myAlias = n.toUpperCase();
+            initPeer(r.toUpperCase(), true);
+        }
+
+        function joinRoom() {
+            const n = document.getElementById('user-name').value.trim();
+            const r = document.getElementById('room-id').value.trim();
+            if (!n || !r) return notify("LENGKAPI DATA");
+            myAlias = n.toUpperCase();
+            initPeer(`${n.replace(/\s+/g, '')}-${Math.floor(Math.random()*999)}`, false, r.toUpperCase());
+        }
+
+        function connectToAdmin(rid) {
+            const conn = peer.connect(rid, { metadata: { alias: myAlias } });
+            setupConn(conn);
+        }
+
+        function setupConn(conn) {
+            const pid = conn.peer;
+            connections[pid] = conn;
+
+            conn.on('open', () => {
+                conn.send({ type: 'identity', alias: myAlias });
+                updateCount();
+            });
+
+            conn.on('data', (data) => {
+                if (data.type === 'identity') {
+                    participantsData[pid] = { alias: data.alias, wpm: 0, acc: 0, score: 0, progress: 0, isFinished: false };
+                    updateCount();
+                    if (isAdmin) createCard(pid, data.alias);
+                }
+                if (data.type === 'comp-start') {
+                    targetText = data.text;
+                    duration = data.duration;
+                    startEngine();
+                }
+                if (data.type === 'stats-update') {
+                    if (participantsData[pid]) {
+                        participantsData[pid] = { ...participantsData[pid], ...data.stats };
+                        if (isAdmin) updateCard(pid, data.stats);
+                        updateLeaderboard();
+                    }
+                }
+            });
+
+            conn.on('close', () => {
+                delete connections[pid];
+                delete participantsData[pid];
+                document.getElementById(`card-${pid}`)?.remove();
+                updateLeaderboard();
+                updateCount();
+            });
+        }
+
+        function updateCount() {
+            const c = Object.keys(connections).length;
+            document.getElementById('global-count').innerText = c;
+        }
+
+        // Typing Engine
+        const display = document.getElementById('text-display');
+        const input = document.getElementById('typing-input');
+
+        function startEngine() {
+            isActive = true;
+            hasFinished = false;
+            currentInput = "";
+            startTime = null;
+            input.value = "";
+            input.disabled = false;
+            document.getElementById('finish-badge').classList.add('hidden');
+            render();
+            
+            document.getElementById('lobby-state').classList.add('hidden');
+            document.getElementById('typing-engine').classList.remove('hidden');
+            
+            input.focus();
+            notify("UJIAN DIMULAI!");
+            startTimer(duration);
+        }
+
+        function render() {
+            display.innerHTML = '';
+            const frag = document.createDocumentFragment();
+            targetText.split('').forEach((char, i) => {
+                const span = document.createElement('span');
+                span.innerText = char;
+                if (i < currentInput.length) {
+                    span.className = currentInput[i] === char ? 'char-correct' : 'char-wrong';
+                } else if (i === currentInput.length) {
+                    span.className = 'char-current';
+                }
+                frag.appendChild(span);
+            });
+            display.appendChild(frag);
+        }
+
+        input.addEventListener('input', () => {
+            if (!isActive || hasFinished) return;
+            if (!startTime) startTime = Date.now();
+
+            currentInput = input.value;
+            render();
+            
+            const now = Date.now();
+            if (now - lastUpdate > BROADCAST_THROTTLE) {
+                calcAndSend();
+                lastUpdate = now;
+            }
+
+            if (currentInput.length >= targetText.length) {
+                calcAndSend(true);
+                finishSess();
+            }
+        });
+
+        function calcAndSend(isDone = false) {
+            const elapsed = (Date.now() - startTime) / 1000 / 60;
+            const wpm = elapsed > 0 ? Math.round((currentInput.length / 5) / elapsed) : 0;
+            
+            let cor = 0;
+            for(let i=0; i<currentInput.length; i++) {
+                if(currentInput[i] === targetText[i]) cor++;
+            }
+            const acc = currentInput.length > 0 ? Math.round((cor / currentInput.length) * 100) : 100;
+            const score = Math.round(wpm * (acc / 100) * 10);
+
+            document.getElementById('live-wpm').innerText = wpm;
+            document.getElementById('live-acc').innerText = acc + '%';
+            document.getElementById('acc-display').innerText = acc + '%';
+            document.getElementById('score-display').innerText = score;
+
+            finalStats = { 
+                wpm, acc, score, 
+                progress: Math.round((currentInput.length / targetText.length) * 100),
+                isFinished: isDone
+            };
+            
+            broadcast({ type: 'stats-update', stats: finalStats });
+        }
+
+        function startTimer(sec) {
+            let left = sec;
+            if (timerInterval) clearInterval(timerInterval);
+
+            timerInterval = setInterval(() => {
+                left--;
+                const m = Math.floor(left / 60).toString().padStart(2, '0');
+                const s = (left % 60).toString().padStart(2, '0');
+                document.getElementById('timer-display').innerText = `${m}:${s}`;
+
+                if (left <= 0) {
+                    calcAndSend(true);
+                    finishSess();
+                }
+            }, 1000);
+        }
+
+        function finishSess() {
+            isActive = false;
+            hasFinished = true;
+            clearInterval(timerInterval);
+            input.disabled = true;
+            document.getElementById('finish-badge').classList.remove('hidden');
+            notify("WAKTU BERAKHIR");
+        }
+
+        // Admin Features
+        function startCompetition() {
+            const manual = document.getElementById('manual-text-input').value.trim();
+            const textToUse = manual || targetText;
+            
+            if (textToUse.length < 5) {
+                notify("MASUKKAN TEKS UJIAN!");
+                return;
+            }
+
+            const dur = parseInt(document.getElementById('quiz-duration').value);
+            broadcast({ type: 'comp-start', text: textToUse, duration: dur });
+            notify("INSTRUKSI DIKIRIM");
+        }
+
+        function createCard(id, alias) {
+            const g = document.getElementById('monitor-grid');
+            if (document.getElementById(`card-${id}`)) return;
+            
+            const div = document.createElement('div');
+            div.id = `card-${id}`;
+            div.className = "user-card animate-pop flex flex-col gap-2";
+            div.innerHTML = `
+                <div class="flex justify-between items-start gap-2">
+                    <p class="text-[9px] font-black text-white uppercase truncate flex-1">${alias}</p>
+                    <div class="score-pill" id="m-score-${id}">0</div>
+                </div>
+                <div class="grid grid-cols-2 gap-1.5">
+                    <div class="bg-black/20 p-1.5 rounded-lg text-center">
+                        <span class="text-[6px] text-slate-500 block uppercase">WPM</span>
+                        <span class="text-[10px] font-black text-cyan-400" id="m-wpm-${id}">0</span>
+                    </div>
+                    <div class="bg-black/20 p-1.5 rounded-lg text-center">
+                        <span class="text-[6px] text-slate-500 block uppercase">ACC</span>
+                        <span class="text-[10px] font-black text-indigo-400" id="m-acc-${id}">0%</span>
+                    </div>
+                </div>
+                <div class="progress-bar"><div id="m-prog-${id}" class="h-full bg-cyan-500 transition-all duration-300" style="width: 0%"></div></div>
+            `;
+            g.appendChild(div);
+        }
+
+        function updateCard(id, stats) {
+            const card = document.getElementById(`card-${id}`);
+            if (card && stats.isFinished) card.classList.add('finished');
+            
+            document.getElementById(`m-score-${id}`).innerText = stats.score;
+            document.getElementById(`m-wpm-${id}`).innerText = stats.wpm;
+            document.getElementById(`m-acc-${id}`).innerText = stats.acc + '%';
+            document.getElementById(`m-prog-${id}`).style.width = stats.progress + '%';
+        }
+
+        function handleCsvUpload(e) {
+            const f = e.target.files[0];
+            if (!f) return;
+            const r = new FileReader();
+            r.onload = (ev) => {
+                const txt = ev.target.result.trim();
+                document.getElementById('manual-text-input').value = txt;
+                document.getElementById('csv-status').innerText = "Teks Dimuat";
+                notify("TEKS DARI FILE SIAP");
+            };
+            r.readAsText(f);
+        }
+
+        function broadcast(data) {
+            Object.values(connections).forEach(c => {
+                if (c.open) c.send(data);
+            });
+        }
+
+        function updateLeaderboard() {
+            const list = document.getElementById('global-rank-list');
+            const sorted = Object.entries(participantsData)
+                .map(([id, data]) => ({ id, ...data }))
+                .sort((a, b) => b.score - a.score);
+
+            list.innerHTML = sorted.map((p, i) => `
+                <div class="flex items-center justify-between p-3 bg-white/5 rounded-2xl border border-white/5 animate-pop">
+                    <div class="flex items-center gap-3 overflow-hidden">
+                        <span class="text-[10px] font-black ${i < 3 ? 'text-yellow-500' : 'text-slate-500'}">#${i+1}</span>
+                        <div class="overflow-hidden">
+                            <p class="text-[9px] font-bold text-white uppercase truncate">${p.alias}</p>
+                            <p class="text-[7px] text-slate-500">${p.wpm} WPM | ${p.acc}%</p>
+                        </div>
+                    </div>
+                    <span class="text-[10px] font-black text-cyan-400 pl-2">${p.score}</span>
+                </div>
+            `).join('');
+        }
+
+        function copyId() {
+            const t = document.getElementById('my-peer-id').innerText;
+            const el = document.createElement('textarea');
+            el.value = t;
+            document.body.appendChild(el);
+            el.select();
+            document.execCommand('copy');
+            document.body.removeChild(el);
+            notify("KODE DISALIN");
+        }
+
+        function exportCSV() {
+            const s = Object.values(participantsData).sort((a,b) => b.score - a.score);
+            let csv = "Rank,Nama,WPM,Accuracy,Score,Finished\n";
+            s.forEach((p, i) => { csv += `${i+1},${p.alias},${p.wpm},${p.acc},${p.score},${p.isFinished}\n`; });
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Typing_Results_${Date.now()}.csv`;
+            a.click();
+        }
+
+        lucide.createIcons();
+    </script>
+</body>
+</html>
